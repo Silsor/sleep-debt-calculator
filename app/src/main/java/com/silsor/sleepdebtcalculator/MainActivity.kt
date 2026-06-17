@@ -124,15 +124,7 @@ fun DashboardScreen(viewModel: MainViewModel) {
             color = if (sleepDebt > 2.0f) Color.Red else Color(0xFFFFB74D)
         )
         
-        // Debug info: pokaż sumy
         val sleepGoal by viewModel.sleepGoalHours.collectAsState()
-        val totalActual = sessions.sumOf { it.durationHours.toDouble() }
-        Text(
-            text = "Suma: ${String.format(Locale.getDefault(), "%.1f", totalActual)}h / Cel: ${String.format(Locale.getDefault(), "%.1f", daysCount * sleepGoal)}h",
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.Gray.copy(alpha = 0.5f)
-        )
-
         Text(
             text = "Twój cel: ${String.format(Locale.getDefault(), "%.1f", sleepGoal)}h / noc",
             style = MaterialTheme.typography.bodyLarge,
@@ -536,6 +528,10 @@ fun SleepSessionItem(session: SleepSession, sleepGoal: Float) {
     val end = java.time.Instant.ofEpochMilli(session.endTimeMillis)
         .atZone(java.time.ZoneId.systemDefault())
 
+    // Obliczamy "datę nocy" (przesunięcie o 12h)
+    val nightDate = if (start.hour < 12) start.toLocalDate().minusDays(1) else start.toLocalDate()
+    val nightDateZdt = nightDate.atStartOfDay(java.time.ZoneId.systemDefault())
+
     val isGoalReached = session.durationHours >= sleepGoal
 
     Card(
@@ -553,7 +549,7 @@ fun SleepSessionItem(session: SleepSession, sleepGoal: Float) {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = start.format(dateFormatter).replaceFirstChar { it.uppercase() },
+                    text = nightDateZdt.format(dateFormatter).replaceFirstChar { it.uppercase() },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
@@ -640,11 +636,11 @@ fun SettingsScreen(viewModel: MainViewModel) {
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Zbieraj dane z urządzenia",
+                            "Synchronizuj ze smartwatchem",
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Text(
-                            "Używa Google Sleep API do wykrywania snu za pomocą czujników telefonu",
+                            "Pobieraj dane z Health Connect (np. zegarek, pierścień). Dane z telefonu są zbierane automatycznie.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.Gray
                         )

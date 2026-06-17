@@ -80,17 +80,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Dodaj dane lokalne (Sleep API), unikając duplikatów z Health Connect
         val localSessions = localDb.getAllSessions()
         localSessions.forEach { local ->
-            // Jeśli Health Connect nie ma tej sesji (z marginesem 10 min), dodaj ją
-            if (sessions.none { Math.abs(it.startTimeMillis - local.startTimeMillis) < 600000 }) {
+            // Sprawdzamy czy ta sesja (noc) jest już w sessions
+            val localNight = getNightDate(local.startTimeMillis)
+            
+            val isAlreadyPresent = sessions.any { existing ->
+                val existingNight = getNightDate(existing.startTimeMillis)
+                existingNight == localNight
+            }
+            
+            if (!isAlreadyPresent) {
                 sessions.add(local)
             }
         }
         
-        var finalSessions: List<SleepSession> = sessions
-        
-        if (finalSessions.isEmpty()) {
-            finalSessions = generateMockData()
-        }
+        val finalSessions: List<SleepSession> = sessions
         
         _sleepSessions.value = finalSessions.sortedBy { it.startTimeMillis }
         _sleepDebt.value = calculateDebt(finalSessions)
@@ -106,56 +109,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun generateMockData(): List<SleepSession> {
-        val mockSessions = mutableListOf<SleepSession>()
-        val baseCalendar = java.util.Calendar.getInstance()
-        
-        // Generuj dane z ostatnich 14 dni
-        for (i in 1..14) {
-            val calendar = java.util.Calendar.getInstance().apply {
-                timeInMillis = baseCalendar.timeInMillis
-                add(java.util.Calendar.DAY_OF_YEAR, -i)
-                // Ustaw pobudkę na około 7:15 rano
-                set(java.util.Calendar.HOUR_OF_DAY, 7)
-                set(java.util.Calendar.MINUTE, 15)
-                set(java.util.Calendar.SECOND, 0)
-                // Dodaj trochę losowości (+/- 30 min)
-                add(java.util.Calendar.MINUTE, (-30..30).random())
-            }
-
-            val endTime = calendar.timeInMillis
-            // Losowy sen między 6.5 a 8.5 godzin
-            val sleepDurationHours = 6.5f + (Math.random() * 2.0).toFloat()
-            val startTime = endTime - (sleepDurationHours * 60 * 60 * 1000L).toLong()
-            
-            mockSessions.add(SleepSession(
-                startTimeMillis = startTime,
-                endTimeMillis = endTime,
-                source = com.silsor.sleepdebtcalculator.data.SleepSource.MOCK
-            ))
-        }
-        return mockSessions
+    private fun getNightDate(millis: Long): java.time.LocalDate {
+        val zdt = ZonedDateTime.ofInstant(
+            Instant.ofEpochMilli(millis),
+            ZoneId.systemDefault()
+        )
+        return if (zdt.hour < 12) zdt.toLocalDate().minusDays(1) 
+        else zdt.toLocalDate()
     }
 
-    /**
-     * Oblicza dług senny: (Suma celu dla nocy z danymi) - (Suma faktycznego snu)
-     * Przesuwa granicę dnia na 12:00, aby sesje po północy wpadały do właściwej nocy.
-     */
     private fun calculateDebt(sessions: List<SleepSession>): Float {
         if (sessions.isEmpty()) return 0f
         
         val totalActualSleep = sessions.sumOf { it.durationHours.toDouble() }.toFloat()
         
         // Mapujemy sesje na "noce". Sen o 00:30 w piątek to noc czwartkowa.
-        val uniqueNights = sessions.map { session ->
-            val zdt = ZonedDateTime.ofInstant(
-                Instant.ofEpochMilli(session.startTimeMillis),
-                ZoneId.systemDefault()
-            )
-            // Jeśli sen zaczął się przed 12:00, przypisz go do dnia poprzedniego
-            if (zdt.hour < 12) zdt.toLocalDate().minusDays(1) 
-            else zdt.toLocalDate()
-        }.distinct().size.coerceAtMost(14)
+        val uniqueNights = sessions.map { session -> getNightDate(session.startTimeMillis) }
+            .distinct().size.coerceAtMost(14)
 
         val totalGoalSleep = uniqueNights * _sleepGoalHours.value
         
