@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -138,7 +140,7 @@ fun DashboardScreen(viewModel: MainViewModel) {
         Spacer(modifier = Modifier.height(32.dp))
         
         val lastWakeUpTime by viewModel.lastWakeUpTime.collectAsState()
-        DailyEnergyGraph(lastWakeUpTime)
+        DailyEnergyGraph(lastWakeUpTime, sleepDebt)
         
         Spacer(modifier = Modifier.height(32.dp))
         
@@ -258,155 +260,220 @@ fun EnergyGraph(sessions: List<SleepSession>, sleepGoal: Float) {
 }
 
 @Composable
-fun DailyEnergyGraph(wakeUpTime: Float?) {
-    // Domyślnie 7:00 jeśli nie mamy danych
+fun DailyEnergyGraph(wakeUpTime: Float?, sleepDebt: Float) {
     val actualWakeTime = wakeUpTime ?: 7f
+    val scrollState = androidx.compose.foundation.rememberScrollState()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    
+    val gateStart = (actualWakeTime + 14f) % 24f
+    val gateEnd = (actualWakeTime + 16f) % 24f
+    val currentHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) + 
+                     java.util.Calendar.getInstance().get(java.util.Calendar.MINUTE) / 60f
+
+    // Płynne obliczanie koloru szczytu na podstawie długu
+    val peakColor = remember(sleepDebt) {
+        val d = sleepDebt.coerceIn(0f, 6f)
+        when {
+            d <= 2f -> lerp(Color(0xFF4CAF50), Color(0xFFFFEB3B), d / 2f)
+            d <= 4f -> lerp(Color(0xFFFFEB3B), Color(0xFFFF9800), (d - 2f) / 2f)
+            else -> lerp(Color(0xFFFF9800), Color(0xFFF44336), (d - 4f) / 2f)
+        }
+    }
+
+    val energyColors = listOf(peakColor, Color(0xFFFFEB3B).copy(alpha = 0.6f), Color(0xFFF44336).copy(alpha = 0.3f))
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(Color.DarkGray.copy(alpha = 0.2f), shape = MaterialTheme.shapes.medium)
-            .padding(16.dp)
+            .padding(vertical = 16.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "Dzisiejszy cykl energii",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.Gray
-            )
-            Text(
-                "Pobudka: ${String.format(Locale.getDefault(), "%02d:%02d", actualWakeTime.toInt(), ((actualWakeTime % 1) * 60).toInt())}",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF64B5F6)
-            )
-        }
-        
-        Spacer(modifier = Modifier.height(8.dp))
-
-        val gateStart = (actualWakeTime + 14f) % 24f
-        val gateEnd = (actualWakeTime + 16f) % 24f
-        val midGate = (gateStart + 1f) % 24f
-
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(150.dp)) {
-            val widthPx = constraints.maxWidth.toFloat()
-
-            androidx.compose.foundation.Canvas(
-                modifier = Modifier.fillMaxSize()
-            ) {
-                val width = size.width
-                val height = size.height
-                
-                val points = mutableListOf<androidx.compose.ui.geometry.Offset>()
-                val steps = 100
-                
-                for (i in 0..steps) {
-                    val t = i.toFloat() / steps * 24f
-                    val circadian = Math.sin((t - (actualWakeTime + 3.0)) * Math.PI / 12.0).toFloat() * 0.4f +
-                                    Math.sin((t - (actualWakeTime + 10.0)) * Math.PI / 6.0).toFloat() * 0.15f
-                    val sleepPressure = if (t >= actualWakeTime) {
-                        (1f - Math.exp(-(t - actualWakeTime).toDouble() / 15.0)).toFloat()
-                    } else {
-                        (Math.exp(-(t + 24f - actualWakeTime).toDouble() / 15.0)).toFloat()
-                    }
-                    val energy = (circadian - sleepPressure * 0.3f) + 0.5f
-                    val x = (t / 24f) * width
-                    val y = height - (energy * height)
-                    points.add(androidx.compose.ui.geometry.Offset(x, y))
-                }
-
-                // 1. Sleep Gate
-                val gateStartX = (gateStart / 24f) * width
-                val gateEndX = (gateEnd / 24f) * width
-                if (gateStartX < gateEndX) {
-                    drawRect(color = Color(0xFF81C784).copy(alpha = 0.1f), size = androidx.compose.ui.geometry.Size(gateEndX - gateStartX, height), topLeft = androidx.compose.ui.geometry.Offset(gateStartX, 0f))
-                } else {
-                    drawRect(color = Color(0xFF81C784).copy(alpha = 0.1f), size = androidx.compose.ui.geometry.Size(width - gateStartX, height), topLeft = androidx.compose.ui.geometry.Offset(gateStartX, 0f))
-                    drawRect(color = Color(0xFF81C784).copy(alpha = 0.1f), size = androidx.compose.ui.geometry.Size(gateEndX, height), topLeft = androidx.compose.ui.geometry.Offset(0f, 0f))
-                }
-
-                // 2. Siatka
-                for (h in listOf(6f, 12f, 18f)) {
-                    val x = (h / 24f) * width
-                    drawLine(color = Color.White.copy(alpha = 0.05f), start = androidx.compose.ui.geometry.Offset(x, 0f), end = androidx.compose.ui.geometry.Offset(x, height), strokeWidth = 1.dp.toPx())
-                }
-
-                // 3. Linia energii
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(points.first().x, points.first().y)
-                    points.forEach { lineTo(it.x, it.y) }
-                }
-                drawPath(path = path, color = Color(0xFF64B5F6), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-
-                // 4. Teraz
-                val currentHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) + java.util.Calendar.getInstance().get(java.util.Calendar.MINUTE) / 60f
-                val nowX = (currentHour / 24f) * width
-                drawLine(color = Color.Red.copy(alpha = 0.4f), start = androidx.compose.ui.geometry.Offset(nowX, 0f), end = androidx.compose.ui.geometry.Offset(nowX, height), strokeWidth = 2.dp.toPx())
-
-                // 5. Kropki
-                val wakePoint = points.minByOrNull { Math.abs(it.x - (actualWakeTime / 24f) * width) }
-                wakePoint?.let { drawCircle(color = Color(0xFF64B5F6), radius = 5.dp.toPx(), center = it) }
-                
-                val sleepPoint = points.minByOrNull { Math.abs(it.x - (midGate / 24f) * width) }
-                sleepPoint?.let { drawCircle(color = Color(0xFF81C784), radius = 5.dp.toPx(), center = it) }
-            }
-            
-            // Etykieta pobudki
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            val labelOffsetX = with(density) { (actualWakeTime / 24f * widthPx).toDp() }
-            
-            Text(
-                text = String.format(Locale.getDefault(), "%02d:%02d", actualWakeTime.toInt(), ((actualWakeTime % 1) * 60).toInt()),
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF64B5F6),
-                modifier = Modifier.offset(x = labelOffsetX - 15.dp, y = 5.dp)
-            )
-        }
+        Text(
+            "Dzisiejszy cykl energii",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.Gray,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
         
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Legenda i Info
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            EnergyLegendItem("Pobudka", Color(0xFF64B5F6))
-            EnergyLegendItem("Sleep Gate", Color(0xFF81C784))
-            EnergyLegendItem("Teraz", Color.Red.copy(alpha = 0.5f))
-        }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val screenWidth = constraints.maxWidth.toFloat()
+            val hourWidthPx = screenWidth / 6f
+            val totalWidthPx = hourWidthPx * 24f
+            val totalWidthDp = with(density) { totalWidthPx.toDp() }
+            val hourWidthDp = with(density) { hourWidthPx.toDp() }
 
-        Spacer(modifier = Modifier.height(12.dp))
+            LaunchedEffect(Unit) {
+                val centerOffset = screenWidth / 2f
+                val targetScroll = (currentHour * hourWidthPx) - centerOffset
+                scrollState.scrollTo(targetScroll.toInt().coerceIn(0, (totalWidthPx - screenWidth).toInt()))
+            }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF81C784).copy(alpha = 0.1f)),
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF81C784).copy(alpha = 0.2f))
-        ) {
-            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painter = painterResource(id = R.drawable.ic_favorite), contentDescription = null, tint = Color(0xFF81C784), modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = String.format(Locale.getDefault(), "Optymalna pora na sen: %02d:%02d - %02d:%02d", 
-                        gateStart.toInt(), ((gateStart % 1) * 60).toInt(), 
-                        gateEnd.toInt(), ((gateEnd % 1) * 60).toInt()),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF81C784),
-                    fontWeight = FontWeight.Bold
-                )
+            Column(
+                modifier = Modifier.horizontalScroll(scrollState)
+            ) {
+                Box(modifier = Modifier.width(totalWidthDp).height(200.dp)) {
+                    androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                        val height = size.height
+                        val width = size.width
+                        
+                        // 1. Sleep Gate
+                        val gateStartX = (gateStart / 24f) * width
+                        val gateEndX = (gateEnd / 24f) * width
+                        if (gateStartX < gateEndX) {
+                            drawRect(color = Color(0xFF81C784).copy(alpha = 0.08f), size = androidx.compose.ui.geometry.Size(gateEndX - gateStartX, height), topLeft = androidx.compose.ui.geometry.Offset(gateStartX, 0f))
+                        } else {
+                            drawRect(color = Color(0xFF81C784).copy(alpha = 0.08f), size = androidx.compose.ui.geometry.Size(width - gateStartX, height), topLeft = androidx.compose.ui.geometry.Offset(gateStartX, 0f))
+                            drawRect(color = Color(0xFF81C784).copy(alpha = 0.08f), size = androidx.compose.ui.geometry.Size(gateEndX, height), topLeft = androidx.compose.ui.geometry.Offset(0f, 0f))
+                        }
+
+                        // 2. Siatka
+                        for (h in 0..24) {
+                            val x = (h / 24f) * width
+                            drawLine(
+                                color = if (h % 6 == 0) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.03f),
+                                start = androidx.compose.ui.geometry.Offset(x, 0f),
+                                end = androidx.compose.ui.geometry.Offset(x, height),
+                                strokeWidth = 1.dp.toPx()
+                            )
+                        }
+
+                        // 3. Linia energii (Wersja z "zadziorem" i dwoma pikami)
+                        val points = mutableListOf<androidx.compose.ui.geometry.Offset>()
+                        val steps = 1000
+                        for (i in 0..steps) {
+                            val t = i.toFloat() / steps * 24f
+                            
+                            // Proces C (Rytm dobowy) - Główne wahanie (2 piki)
+                            val circadian = Math.sin((t - (actualWakeTime + 3.0)) * Math.PI / 12.0).toFloat() * 0.38f +
+                                            Math.sin((t - (actualWakeTime + 10.0)) * Math.PI / 6.0).toFloat() * 0.12f
+                            
+                            // Proces S (Ciśnienie snu) - Oryginalna wersja z "zadziorem" przy pobudce
+                            val sleepPressure = if (t >= actualWakeTime) {
+                                (1f - Math.exp(-(t - actualWakeTime).toDouble() / 15.0)).toFloat()
+                            } else {
+                                (Math.exp(-(t + 24f - actualWakeTime).toDouble() / 15.0)).toFloat()
+                            }
+                            
+                            // Wpływ długu sennego na amplitudę energii
+                            val debtImpact = (sleepDebt.coerceIn(0f, 8f) / 10f) * 0.3f
+                            
+                            val energy = (circadian - sleepPressure * 0.35f) - debtImpact + 0.65f
+                            val x = (t / 24f) * width
+                            val y = height * 0.9f - (energy * height * 0.8f)
+                            points.add(androidx.compose.ui.geometry.Offset(x, y))
+                        }
+                        
+                        val path = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(points.first().x, points.first().y)
+                            points.forEach { lineTo(it.x, it.y) }
+                        }
+                        
+                        // Gradient pionowy dla linii (Zielony na górze, Czerwony na dole)
+                        drawPath(
+                            path = path,
+                            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                colors = energyColors,
+                                startY = 0f,
+                                endY = height
+                            ),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = 4.dp.toPx(),
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                join = androidx.compose.ui.graphics.StrokeJoin.Round
+                            )
+                        )
+
+                        // 4. Teraz (Linia)
+                        val nowX = (currentHour / 24f) * width
+                        drawLine(color = Color.Red.copy(alpha = 0.6f), start = androidx.compose.ui.geometry.Offset(nowX, 0f), end = androidx.compose.ui.geometry.Offset(nowX, height), strokeWidth = 2.dp.toPx())
+                        
+                        // 5. Kropka Pobudki
+                        val wakeX = (actualWakeTime / 24f) * width
+                        val wakeY = points.minByOrNull { Math.abs(it.x - wakeX) }?.y ?: 0f
+                        drawCircle(color = energyColors.first(), radius = 6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(wakeX, wakeY))
+                        drawCircle(color = Color.White, radius = 2.dp.toPx(), center = androidx.compose.ui.geometry.Offset(wakeX, wakeY))
+                    }
+
+                    TimeLabel(time = actualWakeTime, label = "Pobudka", color = energyColors.first(), hourWidth = hourWidthDp)
+                    TimeLabel(time = currentHour, label = "Teraz", color = Color.Red, hourWidth = hourWidthDp)
+                    TimeLabel(time = gateStart, label = "", color = Color(0xFF81C784), hourWidth = hourWidthDp)
+                    TimeLabel(time = gateEnd, label = "", color = Color(0xFF81C784), hourWidth = hourWidthDp)
+                }
+
+                // Oś godzinowa na dole
+                Row(modifier = Modifier.width(totalWidthDp)) {
+                    for (h in 0..23) {
+                        Box(modifier = Modifier.width(hourWidthDp), contentAlignment = Alignment.CenterStart) {
+                            Text(
+                                text = String.format(Locale.getDefault(), "%02d:00", h),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.Gray,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
         
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("00:00", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-            Text("12:00", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-            Text("23:59", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Legenda i Info
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                EnergyLegendItem("Pobudka", Color(0xFF64B5F6))
+                EnergyLegendItem("Sleep Gate", Color(0xFF81C784))
+                EnergyLegendItem("Teraz", Color.Red)
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF81C784).copy(alpha = 0.1f)),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF81C784).copy(alpha = 0.2f))
+            ) {
+                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painter = painterResource(id = R.drawable.ic_favorite), contentDescription = null, tint = Color(0xFF81C784), modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = String.format(Locale.getDefault(), "Optymalna pora na sen: %02d:%02d - %02d:%02d", 
+                            gateStart.toInt(), ((gateStart % 1) * 60).toInt(), 
+                            gateEnd.toInt(), ((gateEnd % 1) * 60).toInt()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF81C784),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+fun TimeLabel(time: Float, label: String, color: Color, hourWidth: androidx.compose.ui.unit.Dp) {
+    val offsetX = hourWidth * time
+    Column(
+        modifier = Modifier
+            .offset(x = offsetX - 25.dp, y = 10.dp)
+            .width(50.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = String.format(Locale.getDefault(), "%02d:%02d", time.toInt(), ((time % 1) * 60).toInt()),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = color
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+            color = color.copy(alpha = 0.7f)
+        )
     }
 }
 
