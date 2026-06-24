@@ -778,7 +778,7 @@ fun EnergyGraphPlaceholder() {
 }
 
 enum class AppDestinations(val label: String, val icon: Int) {
-    SUMMARY("Dziś", R.drawable.ic_home),
+    SUMMARY("Dziś", R.drawable.ic_app_logo),
     HISTORY("Historia", R.drawable.ic_favorite),
     SETTINGS("Opcje", R.drawable.ic_account_box),
 }

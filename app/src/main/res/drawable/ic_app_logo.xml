@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp"
+    android:height="100dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+
+    <!-- Background Circle -->
+    <path
+        android:fillColor="#1A237E"
+        android:pathData="M50,50m-45,0a45,45 0,1 1,90 0a45,45 0,1 1,-90 0" />
+
+    <!-- Sun (Half) -->
+    <path
+        android:fillColor="#FFD54F"
+        android:pathData="M50,20 A30,30 0 0,1 50,80 L50,20 Z" />
+
+    <!-- Moon (Crescent) -->
+    <path
+        android:fillColor="#E1F5FE"
+        android:pathData="M50,25 A25,25 0 1,0 50,75 A18,18 0 1,1 50,25 Z" />
+
+    <!-- Stars -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M75,35l1,2l2,1l-2,1l-1,2l-1,-2l-2,-1l2,-1z M85,50l0.5,1l1,0.5l-1,0.5l-0.5,1l-0.5,-1l-1,-0.5l1,-0.5z M70,65l0.5,1l1,0.5l-1,0.5l-0.5,1l-0.5,-1l-1,-0.5l1,-0.5z" />
+</vector>
